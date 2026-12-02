@@ -1,0 +1,65 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone",
+      "tablet",
+      "2in1",
+      "car"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
+        "reason": "$string:perm_background_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "always" }
+      },
+      {
+        "name": "ohos.permission.INTERNET",
+        "reason": "$string:perm_internet_reason",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      }
+    ],
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:app_icon",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:app_icon",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        "orientation": "landscape",
+        "skills": [
+          {
+            "entities": ["entity.system.home"],
+            "actions": ["action.system.home"]
+          }
+        ]
+      }
+    ]
+  }
+}
+/* 
+ * ─────────────────────────────────────────────────────────────────────
+ * 开启「真·系统虚拟屏」(Track B) 的可选权限配置
+ * ─────────────────────────────────────────────────────────────────────
+ * 默认情况下本工程跑 Track A（应用级远程 UI），不申请受限权限，任何手机可直接安装运行。
+ * 若你已获得 ACL 白名单授权，想把下面这段加入 requestPermissions 数组以启用
+ * display.createVirtualScreen()：
+ *
+ *   {
+ *     "name": "ohos.permission.ACCESS_VIRTUAL_SCREEN",
+ *     "reason": "$string:perm_virtual_screen_reason",
+ *     "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+ *   }
+ *
+ * 代码层 VirtualScreenManager 已内置能力探测 + try/catch 降级：
+ * 没有该权限时会自动回落到 Track A 应用级虚拟屏，界面照常运行，不会崩溃。
+ */

@@ -1,0 +1,10 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "HVS 车机虚拟屏桌面" },
+    { "name": "EntryAbility_desc", "value": "车机桌面 · 虚拟屏演示" },
+    { "name": "EntryAbility_label", "value": "HVS 车机" },
+    { "name": "perm_virtual_screen_reason", "value": "用于创建系统级虚拟屏幕，把车机界面渲染到独立显示目标并投屏" },
+    { "name": "perm_background_reason", "value": "用于在车机投屏期间保持采集与推流链路在后台稳定运行" },
+    { "name": "perm_internet_reason", "value": "用于加载 Sketchfab 官方 3D Viewer 渲染问界 M9 车模" }
+  ]
+}

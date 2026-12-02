@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>鸿蒙虚拟屏方案调研报告 · HarmonyVirtualScreen</title>
+<style>
+  :root{--bg:#f7f8fa;--card:#fff;--ink:#1a1d21;--muted:#5b6470;--line:#e3e7ec;--green:#1d9e75;--greenbg:#e1f5ee;--amber:#ba7517;--amberbg:#faeeda;--red:#c0392b;--redbg:#fcebeb;--blue:#185fa5;--bluebg:#e6f1fb}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.7;font-size:15px}
+  .wrap{max-width:980px;margin:0 auto;padding:40px 24px 80px}
+  header{border-bottom:2px solid var(--ink);padding-bottom:20px;margin-bottom:28px}
+  h1{font-size:28px;margin:0 0 8px;font-weight:600}
+  .sub{color:var(--muted);font-size:14px}
+  .lead{background:var(--bluebg);border:1px solid #b5d4f4;border-radius:12px;padding:18px 22px;margin:24px 0;font-size:15px}
+  .lead b{color:var(--blue)}
+  h2{font-size:20px;margin:36px 0 14px;padding-left:12px;border-left:4px solid var(--green)}
+  h3{font-size:16px;margin:22px 0 8px}
+  p{margin:10px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 22px;margin:14px 0}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;background:var(--card)}
+  th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+  th{background:#eef1f5;font-weight:600}
+  .ok{color:var(--green);font-weight:600}
+  .warn{color:var(--amber);font-weight:600}
+  .no{color:var(--red);font-weight:600}
+  code{background:#eef1f5;padding:2px 6px;border-radius:5px;font-family:"SF Mono",Consolas,monospace;font-size:13px;color:#b14a1a}
+  pre{background:#1e242b;color:#d7e0ea;border-radius:10px;padding:16px 18px;overflow-x:auto;font-size:13px;line-height:1.6}
+  pre code{background:none;color:inherit;padding:0}
+  .tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;margin-right:6px}
+  .t-green{background:var(--greenbg);color:var(--green)}
+  .t-amber{background:var(--amberbg);color:var(--amber)}
+  .t-red{background:var(--redbg);color:var(--red)}
+  .t-blue{background:var(--bluebg);color:var(--blue)}
+  ul{margin:8px 0;padding-left:22px}
+  li{margin:5px 0}
+  .foot{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>鸿蒙虚拟屏方案调研报告</h1>
+  <div class="sub">HarmonyVirtualScreen（HVS）· 调研日期 2026-11-20 · 来源：微信文章 + GitHub + HarmonyOS 官方文档</div>
+</header>
+
+<div class="lead">
+  <b>一句话结论：</b>纯血鸿蒙已具备「创建虚拟屏 + 投放到虚拟屏 + 指定屏采集编码」的官方能力，
+  但「输入注入」与「后台稳定性」仍是普通三方应用跨不过的坎。因此方案采用双轨：
+  <b>Track A 应用级远程 UI</b>先跑通体验，<b>Track B 系统级虚拟屏</b>作为需 root/ACL 的完整目标。
+</div>
+
+<h2>一、文章核心拆解</h2>
+<div class="card">
+  <p>微信文章《纯血鸿蒙能做虚拟屏幕投屏吗？》（比丢小淘气，2026-05-18）定义了一条完整链路，共 6 环：</p>
+  <p>① 创建独立显示目标 → ② 应用渲染到该目标 → ③ 画面编码成视频流 → ④ 经 USB/WiFi 传车机 → ⑤ 车机解码显示、回传输入 → ⑥ 主设备映射坐标响应。</p>
+  <p>文章最关键判断：<b>能不能做，不取决于能否创建虚拟屏，而取决于 ACL 权限与采集/编码/输入后半段能力是否齐备。</b>文章把「事件注入 + 虚拟屏内容采集」留到下一篇。</p>
+  <div class="grid">
+    <div>
+      <h3><span class="tag t-green">路线 A</span>应用内自渲染</h3>
+      <ul>
+        <li>可行性高，非真虚拟屏</li>
+        <li>不依赖系统权限、隐私边界清晰</li>
+        <li>只能显示自己应用内容</li>
+      </ul>
+    </div>
+    <div>
+      <h3><span class="tag t-amber">路线 B</span>系统级虚拟显示</h3>
+      <ul>
+        <li>体验上限高，主屏/车机独立</li>
+        <li>取决于 ACL 授权 + 配套能力</li>
+        <li>缺输入分发则无法闭环</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<h2>二、完整链路能力核对表（交叉验证结论）</h2>
+<table>
+  <thead><tr><th>环节</th><th>官方/开源能力</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr><td>创建虚拟屏</td><td><code>display.createVirtualScreen()</code> API 16+，权限 <code>ACCESS_VIRTUAL_SCREEN</code></td><td class="ok">✅ 官方公开 API</td></tr>
+    <tr><td>窗口投放到虚拟屏</td><td><code>setVirtualScreenSurface()</code> + <code>WindowProperties.displayId</code>；模拟器支持 Car 多屏/HiCar</td><td class="ok">✅ 可行（部分需系统侧）</td></tr>
+    <tr><td>指定屏采集 + 硬编码</td><td><code>AVScreenCapture</code> + <code>OH_CAPTURE_SPECIFIED_SCREEN</code> + <code>displayId</code>，H264/H265</td><td class="ok">✅ 官方公开 API</td></tr>
+    <tr><td>输入回传注入</td><td>无公开三方 API；需 uinput / UHID / 系统输入接口（root 或系统签名）</td><td class="warn">⚠️ 最大卡点</td></tr>
+    <tr><td>后台/锁屏长稳</td><td>长时任务 + 隐私授权；API22 熄屏/免弹窗权限</td><td class="warn">⚠️ 受隐私策略约束</td></tr>
+  </tbody>
+</table>
+<p>补充结论：文章遗留的「采集」问题，官方 API 层面已有答案（按 displayId 指定屏采集）；「事件注入」问题仍是最大卡点，与文章判断一致。</p>
+
+<h2>三、GitHub 相关仓库</h2>
+<div class="card">
+  <p><span class="tag t-green">最直接参考</span><b>YouChenJun/scrcpy-harmony</b> —— 基于 scrcpy v5.0.1，已跑通独立虚拟屏闭环：</p>
+  <pre><code>./scrcpy-harmony --backend=agent --no-audio \
+  --new-display=1280x720 --start-app=com.example.app</code></pre>
+  <p>双后端（root / agent），hdc 端口转发，采集用 AVScreenCapture、输入用 uinput/UHID；明确记录「创建 display 成功不代表应用可见」「虚拟屏用自己的尺寸做输入」。仅支持 root 设备，Apache-2.0。</p>
+</div>
+<table>
+  <thead><tr><th>仓库</th><th>价值</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr><td>Genymobile/scrcpy</td><td>上游协议、FFmpeg/SDL、控制协议</td><td class="ok">成熟</td></tr>
+    <tr><td>jiawei89/scrcpy-harmonyos-server</td><td>ArkTS 重写 server；记录 API12 无 inputEventClient，无法注入输入</td><td class="warn">输入缺失</td></tr>
+    <tr><td>guoxiucai/ohos-scrcpy-app（鸿镜）</td><td>Flutter + hdc fport + 触控注入</td><td class="ok">可用</td></tr>
+    <tr><td>PoseidonMRT/ScreenCast</td><td>Qt6 跨平台投屏，支持 OpenHarmony，MIT</td><td class="ok">可用</td></tr>
+    <tr><td>openharmony-sig-ci/applications_launcher</td><td>系统桌面 Launcher，CarLauncher 形态起点</td><td class="ok">官方</td></tr>
+  </tbody>
+</table>
+<p><b>GitHub 上没有现成的「鸿蒙虚拟屏 CarLauncher 投屏」完整开源项目</b> —— 这正是本项目的空位。</p>
+
+<h2>四、鸿蒙官方实现要点</h2>
+<div class="grid">
+  <div class="card">
+    <h3>虚拟屏 API</h3>
+    <pre><code>createVirtualScreen(config): Promise&lt;number&gt;
+setVirtualScreenSurface(id, surfaceId)
+makeUnique(id)
+destroyVirtualScreen(id)</code></pre>
+    <p class="sub">配置：name / width / height / density / surfaceId / supportsFocus(22+)</p>
+  </div>
+  <div class="card">
+    <h3>采集编码 API</h3>
+    <pre><code>OH_AVScreenCapture_Create()
+OH_AVScreenCapture_Init(cfg)
+  captureMode = OH_CAPTURE_SPECIFIED_SCREEN
+  videoCapInfo.displayId = screenId
+OH_AVScreenCapture_SetDataCallback()
+OH_AVScreenCapture_StartScreenCapture()</code></pre>
+    <p class="sub">输出码流或文件；H264/H265 硬编码</p>
+  </div>
+</div>
+<div class="card">
+  <h3>CarLauncher / 多屏形态（官方模拟器已支持）</h3>
+  <ul>
+    <li>Car 模拟器 26.0.0+ 支持多屏：主屏用户 100 / 副屏 101，<code>hdc -u</code> 指定用户，<code>launchType: multiton</code> 多屏启动</li>
+    <li>Phone 模拟器 26.0.1+ 支持 HiCar 投屏（仅直板机，不可与副屏共用）</li>
+    <li>相关权限线索：<code>ACCESS_CAR_DISTRIBUTED_ENGINE</code>、<code>NDK_START_SELF_UI_ABILITY</code>、<code>WINDOW_TOPMOST</code>、<code>CUSTOM_SCREEN_RECORDING</code></li>
+  </ul>
+</div>
+
+<h2>五、项目落地状态</h2>
+<div class="card">
+  <p>已在 <code>AI-Hot-project/HarmonyVirtualScreen/</code> 建立开源项目骨架：</p>
+  <ul>
+    <li><b>README.md</b> — 项目定位、双轨策略、快速开始</li>
+    <li><b>docs/01~06</b> — 文章调研、GitHub 调研、官方实现、架构设计、路线图、API 速查 + 设备矩阵模板</li>
+    <li><b>diagrams/architecture.svg</b> — 完整链路架构图</li>
+    <li><b>entry/.../VirtualScreenManager.ets</b> — 虚拟屏管理骨架（含可观测 probe）</li>
+    <li><b>entry/.../InputProtocol.ets</b> — 输入回传协议 + 坐标映射 + 可插拔注入接口</li>
+    <li><b>entry/.../cpp/</b> — AVScreenCapture 采集编码 + NAPI 骨架</li>
+  </ul>
+  <p><b>建议节奏：</b>阶段 0 权限摸底 → 阶段 1 Track A MVP（无 root 先跑通）→ 阶段 2 虚拟屏创建验证 → 阶段 3 采集编码传输 → 阶段 4 输入闭环 → 阶段 5 CarLauncher 整合开源。</p>
+</div>
+
+<p class="foot">本报告仅用于自有设备的学习与研发验证。屏幕采集与输入注入涉及隐私与系统安全，请遵守 HarmonyOS 权限与隐私政策，不得用于窃取他人信息或绕过系统安全边界。</p>
+</div>
+</body>
+</html>

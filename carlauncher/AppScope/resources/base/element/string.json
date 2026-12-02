@@ -1,0 +1,8 @@
+{
+  "string": [
+    { "name": "app_name", "value": "HVS CarLauncher" },
+    { "name": "module_desc", "value": "HarmonyVirtualScreen 车机虚拟屏案例工程" },
+    { "name": "EntryAbility_desc", "value": "车机桌面 · 虚拟屏演示" },
+    { "name": "EntryAbility_label", "value": "HVS 车机" }
+  ]
+}

@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HVS 3D 车辆 · ADAS</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0B0E14; }
+  body { font-family: -apple-system, "HarmonyOS Sans", "PingFang SC", sans-serif; color: #E8EDF5; }
+  #scene { display: block; width: 100%; height: 100%; }
+
+  /* 顶部 HUD */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(11,14,20,.85) 0%, rgba(11,14,20,0) 100%);
+  }
+  .hud-left { display: flex; align-items: center; gap: 10px; }
+  .mode-tag {
+    font-size: 12px; font-weight: 700; letter-spacing: 1px;
+    padding: 5px 10px; border-radius: 8px;
+    background: rgba(59,130,246,.18); color: #6EA8FF;
+    border: 1px solid rgba(59,130,246,.45);
+  }
+  .mode-tag.adas { background: rgba(16,185,129,.16); color: #34D399; border-color: rgba(16,185,129,.45); }
+  .hud-title { font-size: 13px; color: #8A96A8; }
+  .hud-right { display: flex; gap: 16px; font-size: 11px; color: #8A96A8; }
+  .hud-right b { color: #E8EDF5; font-size: 13px; font-weight: 600; }
+  .hud-right .warn { color: #EF4444; }
+
+  /* 左下状态卡 */
+  #telemetry {
+    position: absolute; left: 18px; bottom: 18px;
+    display: flex; gap: 10px; pointer-events: none;
+  }
+  .tel-card {
+    background: rgba(21,27,38,.88); border: 1px solid #2A3341;
+    border-radius: 12px; padding: 9px 12px; min-width: 78px;
+    backdrop-filter: blur(6px);
+  }
+  .tel-card .k { font-size: 10px; color: #8A96A8; letter-spacing: .5px; }
+  .tel-card .v { font-size: 18px; font-weight: 700; color: #E8EDF5; margin-top: 3px; }
+  .tel-card .v small { font-size: 10px; color: #8A96A8; font-weight: 400; }
+  .tel-card.good .v { color: #34D399; }
+  .tel-card.warn .v { color: #FBBF24; }
+  .tel-card.danger .v { color: #EF4444; }
+
+  /* 右下提示 */
+  #tip {
+    position: absolute; right: 18px; bottom: 18px;
+    font-size: 11px; color: #8A96A8; text-align: right; pointer-events: none;
+    line-height: 1.7;
+  }
+  #tip span { color: #6EA8FF; }
+
+  /* 加载态 */
+  #loading {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px; background: #0B0E14; z-index: 10;
+    transition: opacity .4s;
+  }
+  #loading.hide { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 3px solid #2A3341; border-top-color: #3B82F6;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading .txt { font-size: 12px; color: #8A96A8; }
+
+  /* 告警闪条 */
+  #alert {
+    position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; font-weight: 700; letter-spacing: 1px;
+    padding: 7px 16px; border-radius: 8px; display: none;
+    background: rgba(239,68,68,.2); color: #FF6B6B;
+    border: 1px solid rgba(239,68,68,.6); pointer-events: none;
+  }
+  #alert.show { display: block; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div class="mode-tag" id="modeTag">VEHICLE</div>
+      <div class="hud-title" id="hudTitle">车辆控制 · 3D 模型</div>
+    </div>
+    <div class="hud-right">
+      <div>模型 <b id="modelName">--</b></div>
+      <div>帧率 <b id="fps">--</b></div>
+      <div>状态 <b id="hvsState">READY</b></div>
+    </div>
+  </div>
+
+  <div id="alert">⚠ 前向碰撞预警 · 请减速</div>
+
+  <div id="telemetry">
+    <div class="tel-card" id="tel0"><div class="k">车速</div><div class="v" id="v0">--<small> km/h</small></div></div>
+    <div class="tel-card good" id="tel1"><div class="k">跟车距离</div><div class="v" id="v1">--<small> m</small></div></div>
+    <div class="tel-card good" id="tel2"><div class="k">碰撞时间 TTC</div><div class="v" id="v2">--<small> s</small></div></div>
+    <div class="tel-card good" id="tel3"><div class="k">车道偏离</div><div class="v" id="v3">--</div></div>
+  </div>
+
+  <div id="tip">
+    <span>单指拖动</span> 旋转视角 · <span>双指</span> 缩放<br>
+    由 ArkTS 控制栏下发指令 · WebGL 渲染层
+  </div>
+
+  <div id="loading"><div class="spinner"></div><div class="txt">正在加载 3D 车辆模型…</div></div>
+
+
+  <script src="three.min.js"></script>
+  <script src="DRACOLoader.js"></script>
+  <script src="GLTFLoader.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    // ─────────────────────────────────────────────────────────
+    // 基础渲染环境
+    // ─────────────────────────────────────────────────────────
+    const canvas = document.getElementById('scene');
+    const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0B0E14);
+    scene.fog = new THREE.Fog(0x0B0E14, 22, 75);
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
+    const CAM_PRESETS = {
+      front45: { pos: [7.5, 4.0, 9.0], look: [0, 0.7, 0] },
+      side:    { pos: [11.0, 2.4, 0.0], look: [0, 0.7, 0] },
+      front:   { pos: [0.0, 2.2, 11.5], look: [0, 0.7, 0] },
+      rear:    { pos: [-6.5, 3.2, -9.0], look: [0, 0.7, 0] },
+      top:     { pos: [0.1, 13.0, 0.1], look: [0, 0, 0] }
+    };
+    let camTargetPos = new THREE.Vector3(7.5, 4.0, 9.0);
+    let camTargetLook = new THREE.Vector3(0, 0.7, 0);
+
+    // 灯光：环境 + 半球 + 主光 + 蓝色轮廓光
+    scene.add(new THREE.AmbientLight(0xffffff, 0.42));
+    const hemi = new THREE.HemisphereLight(0x9dc4ff, 0x0a0e16, 0.65);
+    scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xffffff, 1.35);
+    key.position.set(6, 12, 8);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -14; key.shadow.camera.right = 14;
+    key.shadow.camera.top = 14; key.shadow.camera.bottom = -14;
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x3B82F6, 0.9);
+    rim.position.set(-8, 5, -6);
+    scene.add(rim);
+
+    // 地面 + 网格
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(300, 300),
+      new THREE.MeshStandardMaterial({ color: 0x0F141D, roughness: 0.92, metalness: 0.08 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.04;
+    ground.receiveShadow = true;
+    scene.add(ground);
+    const grid = new THREE.GridHelper(300, 150, 0x1b2736, 0x131b26);
+    grid.position.y = -0.03;
+    scene.add(grid);
+
+    // ─────────────────────────────────────────────────────────
+    // 程序化车模型（glb 加载失败时的可靠兜底，且 ADAS 场景需要）
+    // ─────────────────────────────────────────────────────────
+    function createProceduralCar(colorHex, ego) {
+      const car = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: colorHex, metalness: 0.72, roughness: 0.24
+      });
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0x10243a, metalness: 0.35, roughness: 0.08,
+        transparent: true, opacity: 0.9
+      });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x1a2029, metalness: 0.5, roughness: 0.55 });
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.95 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa5b4, metalness: 0.9, roughness: 0.2 });
+      const headMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff, emissive: 0xdff0ff, emissiveIntensity: ego ? 1.1 : 0.5
+      });
+      const tailMat = new THREE.MeshStandardMaterial({
+        color: 0xff3030, emissive: 0xff2020, emissiveIntensity: 0.7
+      });
+
+      function box(w, h, d, mat, x, y, z) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        m.castShadow = true; m.receiveShadow = true;
+        car.add(m);
+        return m;
+      }
+
+      // 车身主体 + 引擎盖 + 座舱
+      box(1.92, 0.52, 4.3, bodyMat, 0, 0.66, 0);
+      box(1.86, 0.22, 1.35, bodyMat, 0, 0.98, 1.42);
+      const cabin = box(1.66, 0.56, 2.0, glassMat, 0, 1.16, -0.22);
+      cabin.scale.set(1, 1, 1);
+      // 车顶
+      box(1.5, 0.06, 1.72, bodyMat, 0, 1.45, -0.3);
+      // 侧裙 / 包围
+      box(1.98, 0.12, 3.9, trimMat, 0, 0.42, 0);
+      // 前脸进气
+      box(1.5, 0.16, 0.06, trimMat, 0, 0.58, 2.17);
+
+      // 车灯
+      box(0.5, 0.14, 0.08, headMat, -0.62, 0.85, 2.18);
+      box(0.5, 0.14, 0.08, headMat,  0.62, 0.85, 2.18);
+      box(0.42, 0.12, 0.08, tailMat, -0.66, 0.82, -2.18);
+      box(0.42, 0.12, 0.08, tailMat,  0.66, 0.82, -2.18);
+
+      // 车轮
+      const wheelGeo = new THREE.CylinderGeometry(0.43, 0.43, 0.3, 22);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelPos = [[-0.98, 1.42], [0.98, 1.42], [-0.98, -1.42], [0.98, -1.42]];
+      wheelPos.forEach(function (p) {
+        const w = new THREE.Mesh(wheelGeo, tireMat);
+        w.position.set(p[0], 0.44, p[1]);
+        w.castShadow = true;
+        car.add(w);
+        const r = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.32, 16), rimMat);
+        r.geometry.rotateZ(Math.PI / 2);
+        r.position.set(p[0], 0.44, p[1]);
+        car.add(r);
+      });
+
+      // 车门（可开合）
+      const doors = [];
+      [-1, 1].forEach(function (s) {
+        const pivot = new THREE.Group();
+        pivot.position.set(s * 0.96, 0.75, -0.2);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 1.5), bodyMat);
+        door.position.set(0, 0, 0);
+        door.castShadow = true;
+        pivot.add(door);
+        car.add(pivot);
+        doors.push({ pivot: pivot, side: s });
+      });
+
+      car.userData = {
+        bodyMat: bodyMat, headMat: headMat, tailMat: tailMat,
+        doors: doors, isProcedural: true
+      };
+      return car;
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // 场景对象
+    // ─────────────────────────────────────────────────────────
+    let vehicleRoot = new THREE.Group();          // 车辆控制模式根节点
+    let adasRoot = new THREE.Group();             // ADAS 模式根节点
+    scene.add(vehicleRoot);
+    scene.add(adasRoot);
+    adasRoot.visible = false;
+
+    let carModel = null;         // 当前主车（glb 或程序化）
+    let m9Template = null;       // 问界 M9 glb 模板，加载成功后供 ADAS 复刻真车
+    let egoCar = null;           // ADAS 本车
+    let trafficCars = [];        // ADAS 旁车
+    let radarMesh = null;        // 雷达波
+    let laneLines = [];
+    let modelSource = '程序化生成';
+
+    // 状态
+    const state = {
+      mode: 'vehicle',
+      color: '#3B82F6',
+      light: true,
+      doorOpen: false,
+      camera: 'front45',
+      speed: 0,
+      following: 42,
+      laneOffset: 0,
+      warning: 0
+    };
+
+    // ── 车辆控制场景 ──────────────────────────────────────────
+    function buildVehicleScene() {
+      carModel = createProceduralCar(state.color, true);
+      vehicleRoot.add(carModel);
+      // 圆形展台
+      const stage = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.4, 0.12, 64),
+        new THREE.MeshStandardMaterial({ color: 0x151d29, metalness: 0.5, roughness: 0.6 })
+      );
+      stage.position.y = -0.08;
+      stage.receiveShadow = true;
+      vehicleRoot.add(stage);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(4.2, 0.025, 8, 80),
+        new THREE.MeshBasicMaterial({ color: 0x3B82F6 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.0;
+      vehicleRoot.add(ring);
+
+      // 加载写实真车模型（华为问界 M9 2026）
+      // 来源：Sketchfab geyges / Free Standard；经 OSGJS 世界矩阵还原 + glTF 标准化
+      // 浏览器/预览环境走 URL 加载（下方相对路径）；真机 ArkWeb 由 ArkTS
+      // 通过 injectCarModel() 走 base64 分块 + GLTFLoader.parse() 注入（见 window.HVS.glb*）。
+      tryLoadGLB([
+        '../models/aito_m9.glb',
+        'models/aito_m9.glb',
+        './models/aito_m9.glb',
+        '/models/aito_m9.glb'
+      ], 0);
+    }
+
+    /** 统一的 M9 场景装配：归一化尺寸、替换程序化车、复刻 ADAS、提取车漆材质 */
+    function installGLTF(gltf, source) {
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const s = 5.0 / maxDim;
+      gltf.scene.scale.setScalar(s);
+      const box2 = new THREE.Box3().setFromObject(gltf.scene);
+      const c = box2.getCenter(new THREE.Vector3());
+      gltf.scene.position.x -= c.x;
+      gltf.scene.position.z -= c.z;
+      gltf.scene.position.y -= box2.min.y;
+      gltf.scene.traverse(function (o) {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+          if (o.material) o.material.envMapIntensity = 0.9;
+        }
+      });
+      vehicleRoot.remove(carModel);
+      carModel = gltf.scene;
+      vehicleRoot.add(carModel);
+      modelSource = '问界 M9';
+      dbg('OK ' + source);
+      document.getElementById('modelName').textContent = '问界 M9';
+      m9Template = gltf.scene.clone(true);
+      rebuildAdasWithM9();
+      let bodyMat = null;
+      const bodyMats = [];
+      // 问界 M9 实测：车身钣金是材质 m0_Palette_00_F2D_mshei_men(面漆) 与 m1，
+      // 二者的 mesh 顶点 bbox 覆盖整车(约 5.2×1.8×2.1m)。据此精确识别车漆，
+      // 避免误染玻璃(d_boli)/轮胎/内饰(zy_)/车灯(zj_deng)。
+      carModel.traverse(function (o) {
+        if (o.isMesh && o.material && o.material.color) {
+          const mn = (o.material.name || '').toLowerCase();
+          if (mn.indexOf('mshei') >= 0 || mn === 'm1' ||
+              mn.indexOf('cheqi') >= 0 || mn.indexOf('paint') >= 0) {
+            if (bodyMats.indexOf(o.material) < 0) bodyMats.push(o.material);
+            if (!bodyMat) bodyMat = o.material;
+          }
+        }
+      });
+      carModel.userData.bodyMat = bodyMat;
+      carModel.userData.bodyMats = bodyMats;
+      // M9 原模车门与车身是同一 mesh，无独立铰链节点，无法真开。
+      // 叠加两片半透明"示意车门"，绕前缘铰链旋转，提供可见的开关门反馈。
+      const m9Doors = [];
+      [-1, 1].forEach(function (s) {
+        // 铰链放在车身侧面 B 柱附近（车头朝 -Z），面板抬到腰线以上避免被车身遮挡
+        const pivot = new THREE.Group();
+        pivot.position.set(s * 1.15, 1.35, 0.2);
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.75, 1.5),
+          new THREE.MeshStandardMaterial({
+            color: 0x22c55e, transparent: true, opacity: 0.0,
+            emissive: 0x14532d, emissiveIntensity: 0.5,
+            metalness: 0.0, roughness: 0.5, side: THREE.DoubleSide,
+            depthTest: false
+          })
+        );
+        panel.position.set(0, 0, -0.75); // 沿 -Z 向车尾延伸
+        panel.renderOrder = 999;
+        pivot.add(panel);
+        pivot.userData.panel = panel;
+        carModel.add(pivot);
+        m9Doors.push({ pivot: pivot, side: s, panel: panel });
+      });
+      carModel.userData.doors = m9Doors;
+      hideLoading();
+      applyAllFromWeb();
+    }
+
+    /** 从 base64（ArrayBuffer）解析 glb，完全绕过 fetch/XHR */
+    function parseGLBBase64(b64) {
+      try {
+        dbg('decode b64 len=' + b64.length);
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        dbg('arrayBuffer bytes=' + bytes.length);
+        const loader = new THREE.GLTFLoader();
+        loader.parse(bytes.buffer, '', function (gltf) {
+          installGLTF(gltf, 'PARSE');
+        }, function (err) {
+          dbg('PARSE FAIL: ' + String(err && err.message ? err.message : err).slice(0, 90));
+        });
+      } catch (e) {
+        dbg('PARSE THROW: ' + String(e).slice(0, 90));
+      }
+    }
+
+    /** 把当前 ArkTS 侧状态同步回模型（parse 路径需要，因为 onPageEnd applyAll 早于模型就绪） */
+    function applyAllFromWeb() {
+      try { setColor(window.__pendingColor || state.color); } catch (e) {}
+      try { setDoor(window.__pendingDoor === undefined ? state.doorOpen : window.__pendingDoor); } catch (e) {}
+      try { setLight(window.__pendingLight === undefined ? state.light : window.__pendingLight); } catch (e) {}
+    }
+
+    function makeDracoLoader() {
+      if (typeof THREE.DRACOLoader === 'undefined') return null;
+      const paths = ['draco/', './draco/', '../car3d/draco/', 'car3d/draco/', '/car3d/draco/'];
+      for (let i = 0; i < paths.length; i++) {
+        try {
+          const d = new THREE.DRACOLoader();
+          d.setDecoderPath(paths[i]);
+          d.setDecoderConfig({ type: 'js' });
+          return d;
+        } catch (e) { /* 继续尝试 */ }
+      }
+      return null;
+    }
+
+    function dbg(msg) {
+      // 诊断输出已关闭（真机 base64 注入链路已验证通过）
+      if (window.__hvsDebug) console.log('[HVS] ' + msg);
+    }
+    function tryLoadGLB(urls, index) {
+      if (typeof THREE.GLTFLoader === 'undefined' || index >= urls.length) {
+        dbg('ALL-FAIL loader=' + (typeof THREE.GLTFLoader) + ' draco=' + (typeof THREE.DRACOLoader));
+        hideLoading();
+        return;
+      }
+      dbg('TRY[' + index + '] ' + urls[index]);
+      const loader = new THREE.GLTFLoader();
+      const draco = makeDracoLoader();
+      if (draco) loader.setDRACOLoader(draco);
+      loader.load(urls[index], function (gltf) {
+        installGLTF(gltf, 'URL[' + index + ']');
+        if (draco) { try { draco.dispose(); } catch (e) {} }
+      }, undefined, function (err) {
+        // 当前路径失败，尝试下一个；全部失败则保留程序化车
+        console.error('HVS glb load FAILED [' + index + '] ' + urls[index] + ' err=' + (err && err.message ? err.message : err));
+        window.__glbErr = (err && err.message ? err.message : String(err));
+        dbg('  FAIL: ' + String(window.__glbErr || '?').slice(0, 90));
+        if (draco) { try { draco.dispose(); } catch (e) {} }
+        tryLoadGLB(urls, index + 1);
+      });
+    }
+
+    // ── ADAS 场景 ────────────────────────────────────────────
+    // 基于已加载的问界 M9 复刻一辆真车：共享几何体/贴图，材质单独克隆以便逐车改色
+    function cloneM9(colorHex) {
+      const g = m9Template.clone(true);
+      const bodyMats = [];
+      g.traverse(function (o) {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = true;
+        if (!o.material) return;
+        const isArray = Array.isArray(o.material);
+        const src = isArray ? o.material : [o.material];
+        const copy = src.map(function (m) {
+          const cm = m.clone();
+          if (cm.envMapIntensity !== undefined) cm.envMapIntensity = 0.9;
+          return cm;
+        });
+        o.material = isArray ? copy : copy[0];
+        copy.forEach(function (m) {
+          if (!m.color || bodyMats.indexOf(m) >= 0) return;
+          const n = ((m.name || '') + ' ' + (o.name || '')).toLowerCase();
+          if (n.indexOf('cheqi') >= 0 || n.indexOf('body') >= 0 || n.indexOf('paint') >= 0) bodyMats.push(m);
+        });
+      });
+      if (!bodyMats.length) {
+        g.traverse(function (o) {
+          if (o.isMesh && o.material && o.material.color && o.material.metalness > 0.3 && bodyMats.indexOf(o.material) < 0) {
+            bodyMats.push(o.material);
+          }
+        });
+      }
+      bodyMats.forEach(function (m) { if (m.color) m.color.set(colorHex); });
+      g.userData.bodyMat = bodyMats[0] || null;
+      g.userData.bodyMats = bodyMats;
+      g.userData.isM9 = true;
+      return g;
+    }
+
+    // 生成 ADAS 本车 + 旁车：M9 就绪后一律用真车，否则退回程序化车兜底
+    function spawnAdasCars(useM9) {
+      if (egoCar) adasRoot.remove(egoCar);
+      trafficCars.forEach(function (c) { adasRoot.remove(c); });
+      trafficCars = [];
+      function make(color, ego) {
+        return (useM9 && m9Template) ? cloneM9(color) : createProceduralCar(color, ego);
+      }
+      // 本车
+      egoCar = make(state.color, true);
+      egoCar.position.set(state.laneOffset, 0, 0);
+      adasRoot.add(egoCar);
+      // 旁车：左前、正前、右后
+      const specs = [
+        { x: -3.6, z: -9,  color: '#94A3B8', speed: 0.9 },
+        { x: 0,    z: -22, color: '#F59E0B', speed: 0.5 },
+        { x: 3.6,  z: 8,   color: '#8B5CF6', speed: 1.3 }
+      ];
+      specs.forEach(function (sp) {
+        const c = make(sp.color, false);
+        c.position.set(sp.x, 0, sp.z);
+        c.userData.baseX = sp.x;
+        c.userData.relSpeed = sp.speed;
+        adasRoot.add(c);
+        trafficCars.push(c);
+      });
+    }
+
+    // glb 加载成功后调用：把 ADAS 的积木车全部换成问界 M9 真车
+    function rebuildAdasWithM9() {
+      if (!m9Template) return;
+      spawnAdasCars(true);
+    }
+
+    function buildAdasScene() {
+      // 先用程序化车占位，M9 glb 加载成功后由 rebuildAdasWithM9 替换为真车
+      spawnAdasCars(false);
+
+      // 车道线（虚线）
+      const dashGeo = new THREE.BoxGeometry(0.14, 0.01, 2.2);
+      const dashMat = new THREE.MeshBasicMaterial({ color: 0xE2E8F0, transparent: true, opacity: 0.75 });
+      [-1.8, 1.8].forEach(function (x) {
+        for (let z = -60; z <= 60; z += 6) {
+          const d = new THREE.Mesh(dashGeo, dashMat);
+          d.position.set(x, 0.01, z);
+          adasRoot.add(d);
+          laneLines.push(d);
+        }
+      });
+      // 路肩
+      [-5.4, 5.4].forEach(function (x) {
+        const line = new THREE.Mesh(
+          new THREE.BoxGeometry(0.1, 0.01, 130),
+          new THREE.MeshBasicMaterial({ color: 0x64748B, transparent: true, opacity: 0.45 })
+        );
+        line.position.set(x, 0.01, 0);
+        adasRoot.add(line);
+      });
+
+      // 雷达波：车头向前的半透明扇形
+      const radarGeo = new THREE.CircleGeometry(16, 48, -Math.PI / 5, Math.PI * 2 / 5);
+      radarMesh = new THREE.Mesh(radarGeo, new THREE.MeshBasicMaterial({
+        color: 0x10B981, transparent: true, opacity: 0.14,
+        side: THREE.DoubleSide, depthWrite: false
+      }));
+      radarMesh.rotation.x = -Math.PI / 2;
+      radarMesh.position.set(0, 0.03, 2.2);
+      adasRoot.add(radarMesh);
+
+      // 雷达扫描环
+      const scanRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.4, 0.6, 32),
+        new THREE.MeshBasicMaterial({ color: 0x34D399, transparent: true, opacity: 0.5, side: THREE.DoubleSide })
+      );
+      scanRing.rotation.x = -Math.PI / 2;
+      scanRing.position.set(0, 0.05, 2.2);
+      scanRing.userData.isScan = true;
+      adasRoot.add(scanRing);
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // 交互：触摸旋转 + 双指缩放
+    // ─────────────────────────────────────────────────────────
+    let dragging = false, lastX = 0, lastY = 0;
+    let orbitYaw = 0, orbitPitch = 0;
+    let pinchDist = 0;
+    canvas.addEventListener('pointerdown', function (e) {
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      orbitYaw += dx * 0.006;
+      orbitPitch = Math.max(-0.25, Math.min(1.2, orbitPitch + dy * 0.004));
+    });
+    canvas.addEventListener('pointerup', function () { dragging = false; });
+    canvas.addEventListener('pointercancel', function () { dragging = false; });
+    canvas.addEventListener('wheel', function (e) {
+      camTargetPos.multiplyScalar(e.deltaY > 0 ? 1.08 : 0.92);
+    }, { passive: true });
+
+    function resize() {
+      const w = canvas.clientWidth || window.innerWidth;
+      const h = canvas.clientHeight || window.innerHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ─────────────────────────────────────────────────────────
+    // 对外 API（ArkTS 通过 runJavaScript 调用）
+    // ─────────────────────────────────────────────────────────
+    function setMode(mode) {
+      state.mode = (mode === 'adas') ? 'adas' : 'vehicle';
+      vehicleRoot.visible = state.mode === 'vehicle';
+      adasRoot.visible = state.mode === 'adas';
+      const tag = document.getElementById('modeTag');
+      if (state.mode === 'adas') {
+        tag.textContent = 'ADAS';
+        tag.className = 'mode-tag adas';
+        document.getElementById('hudTitle').textContent = '辅助驾驶 · 环境感知';
+        camTargetPos.set(9, 6, 14);
+        camTargetLook.set(0, 0.5, -4);
+        document.getElementById('modelName').textContent = m9Template ? '问界 M9 · ADAS' : '程序化兜底';
+      } else {
+        tag.textContent = 'VEHICLE';
+        tag.className = 'mode-tag';
+        document.getElementById('hudTitle').textContent = '车辆控制 · 3D 模型';
+        document.getElementById('modelName').textContent = modelSource === '程序化生成' ? 'Procedural' : '问界 M9';
+        setCamera(state.camera);
+      }
+    }
+
+    function setColor(hex) {
+      state.color = hex;
+      window.__pendingColor = hex;
+      if (!carModel) return;
+      let changed = false;
+      // 问界车身漆：优先改材质名含 cheqi 的车身材质（带贴图时 color 作为 tint 叠加）
+      const bodyMats = carModel.userData && carModel.userData.bodyMats;
+      if (bodyMats && bodyMats.length) {
+        bodyMats.forEach(function (m) {
+          if (m && m.color) { m.color.set(hex); changed = true; }
+        });
+      }
+      // 兜底：high-metalness 漆面材质
+      if (!changed) {
+        const seen = [];
+        carModel.traverse(function (o) {
+          if (!o.isMesh || !o.material || !o.material.color) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach(function (m) {
+            if (m.metalness > 0.35 && seen.indexOf(m) < 0) {
+              seen.push(m);
+              m.color.set(hex);
+              changed = true;
+            }
+          });
+        });
+      }
+      // 程序化车兜底
+      if (!changed) {
+        const mat = carModel.userData && carModel.userData.bodyMat;
+        if (mat && mat.color) mat.color.set(hex);
+      }
+      if (egoCar && egoCar.userData.bodyMat) egoCar.userData.bodyMat.color.set(hex);
+    }
+
+    function setLight(on) {
+      state.light = !!on;
+      window.__pendingLight = !!on;
+      const intensity = state.light ? 1.3 : 0.05;
+      if (carModel && carModel.userData.headMat) carModel.userData.headMat.emissiveIntensity = intensity;
+      if (egoCar && egoCar.userData.headMat) egoCar.userData.headMat.emissiveIntensity = intensity;
+    }
+
+    function setDoor(open) {
+      state.doorOpen = !!open;
+      window.__pendingDoor = !!open;
+      [carModel, egoCar, m9Template].forEach(function (c) {
+        if (!c || !c.userData || !c.userData.doors) return;
+        c.userData.doors.forEach(function (d) {
+          d.pivot.rotation.y = open ? d.side * 1.25 : 0;
+          if (d.panel && d.panel.material) {
+            d.panel.material.opacity = open ? 0.85 : 0.0;
+          }
+        });
+      });
+    }
+
+    function setCamera(preset) {
+      const p = CAM_PRESETS[preset] || CAM_PRESETS.front45;
+      state.camera = p;
+      camTargetPos.set(p.pos[0], p.pos[1], p.pos[2]);
+      camTargetLook.set(p.look[0], p.look[1], p.look[2]);
+      orbitYaw = 0; orbitPitch = 0;
+    }
+
+    function setFollowing(m) {
+      state.following = Math.max(5, Math.min(120, Number(m) || 42));
+    }
+    function setLaneOffset(x) {
+      state.laneOffset = Math.max(-1.6, Math.min(1.6, Number(x) || 0));
+      if (egoCar) egoCar.position.x = state.laneOffset;
+    }
+    function setWarning(level) {
+      state.warning = Math.max(0, Math.min(2, Number(level) || 0));
+    }
+    function setSpeed(v) {
+      state.speed = Math.max(0, Number(v) || 0);
+    }
+
+    function hideLoading() {
+      const l = document.getElementById('loading');
+      if (l) l.classList.add('hide');
+    }
+
+    window.HVS = {
+      ready: true,
+      // ArkWeb 的 resource:// / file:// 下 fetch/XHR 都读不了二进制 glb，
+      // 由 ArkTS 侧读取 rawfile 字节 → base64 → 分块注入 → 本侧拼合 → GLTFLoader.parse()
+      loadGLBDataURL: function (dataUrl) {
+        dbg('DataURL injected len=' + dataUrl.length);
+        tryLoadGLB([dataUrl], 0);
+      },
+      glbBegin: function (total) {
+        window.__glbB64 = '';
+        window.__glbTotal = total;
+        dbg('GLB begin total=' + total);
+      },
+      glbChunk: function (chunk) { window.__glbB64 += chunk; },
+      glbEnd: function () {
+        dbg('GLB end got=' + (window.__glbB64 ? window.__glbB64.length : 0));
+        if (window.__glbB64) parseGLBBase64(window.__glbB64);
+      },
+      setMode: setMode,
+      setColor: setColor,
+      setLight: setLight,
+      setDoor: setDoor,
+      setCamera: setCamera,
+      setFollowing: setFollowing,
+      setLaneOffset: setLaneOffset,
+      setWarning: setWarning,
+      setSpeed: setSpeed,
+      getState: function () { return JSON.parse(JSON.stringify(state)); },
+      getDoorDebug: function () {
+        var out = [];
+        if (carModel && carModel.userData && carModel.userData.doors) {
+          carModel.userData.doors.forEach(function (d) {
+            out.push({ rot: d.pivot.rotation.y, opacity: d.panel && d.panel.material ? d.panel.material.opacity : -1 });
+          });
+        }
+        return out;
+      }
+    };
+
+    // ─────────────────────────────────────────────────────────
+    // 渲染循环
+    // ─────────────────────────────────────────────────────────
+    let last = performance.now();
+    let frameCount = 0, fpsTime = 0, radarT = 0;
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      frameCount++; fpsTime += dt;
+      if (fpsTime >= 1) {
+        document.getElementById('fps').textContent = Math.round(frameCount / fpsTime);
+        frameCount = 0; fpsTime = 0;
+      }
+
+      // 相机平滑跟随
+      if (state.mode === 'vehicle') {
+        const radius = camTargetPos.length();
+        const target = camTargetPos.clone();
+        target.applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw);
+        target.y = Math.max(2.0, camTargetPos.y - orbitPitch * 5);
+        camera.position.lerp(target, 0.08);
+        camera.lookAt(camTargetLook);
+      } else {
+        camera.position.lerp(camTargetPos, 0.06);
+        camera.lookAt(camTargetLook);
+      }
+
+      // 展台缓慢旋转
+      if (state.mode === 'vehicle' && vehicleRoot && vehicleRoot.children[1]) {
+        vehicleRoot.children[1].rotation.y += dt * 0.06;
+      }
+
+      // ADAS 动态
+      if (state.mode === 'adas') {
+        radarT += dt * 0.55;
+        if (radarMesh) {
+          radarMesh.material.opacity = 0.10 + Math.abs(Math.sin(radarT)) * 0.12;
+          const danger = state.warning >= 1;
+          radarMesh.material.color.set(danger ? 0xEF4444 : 0x10B981);
+        }
+        adasRoot.children.forEach(function (o) {
+          if (o.userData && o.userData.isScan) {
+            const r = 1 + (radarT % 1) * 15;
+            o.scale.set(r, r, r);
+            o.material.opacity = 0.55 * (1 - (radarT % 1));
+          }
+        });
+        // 旁车运动（相对本车）
+        trafficCars.forEach(function (c, i) {
+          c.position.z += (c.userData.relSpeed - 0.6) * dt * 8;
+          if (c.position.z > 40) c.position.z = -55;
+          if (c.position.z < -60) c.position.z = 35;
+        });
+        // 跟车目标车定位
+        if (trafficCars[1]) trafficCars[1].position.z = -state.following / 2;
+
+        // 预警闪烁
+        const alertEl = document.getElementById('alert');
+        if (state.warning >= 1) {
+          alertEl.classList.add('show');
+          alertEl.textContent = state.warning === 2
+            ? '⚠ 紧急制动预警 AEB · 立即减速'
+            : '⚠ 前向碰撞预警 · 请减速';
+        } else {
+          alertEl.classList.remove('show');
+        }
+      } else {
+        document.getElementById('alert').classList.remove('show');
+      }
+
+      // 遥测 HUD 更新
+      if (state.mode === 'adas') {
+        const speed = state.speed || 72;
+        document.getElementById('v0').innerHTML = Math.round(speed) + '<small> km/h</small>';
+        document.getElementById('v1').innerHTML = Math.round(state.following) + '<small> m</small>';
+        const ttc = Math.max(0.4, state.following / Math.max(4, speed / 3.6));
+        document.getElementById('v2').innerHTML = ttc.toFixed(1) + '<small> s</small>';
+        document.getElementById('v3').textContent = Math.abs(state.laneOffset) < 0.4 ? '居中' : '偏离';
+        const cls = state.warning >= 2 ? 'danger' : state.warning >= 1 ? 'warn' : 'good';
+        ['tel1','tel2','tel3'].forEach(function (id) {
+          document.getElementById(id).className = 'tel-card ' + cls;
+        });
+        document.getElementById('hvsState').textContent = state.warning >= 2 ? 'AEB' : state.warning >= 1 ? 'FCW' : 'ACTIVE';
+        document.getElementById('hvsState').className = state.warning >= 1 ? 'warn' : '';
+      } else {
+        document.getElementById('v0').innerHTML = '0<small> km/h</small>';
+        document.getElementById('v1').innerHTML = '--<small> m</small>';
+        document.getElementById('v2').innerHTML = '--<small> s</small>';
+        document.getElementById('v3').textContent = state.doorOpen ? '车门开' : '关闭';
+        document.getElementById('hvsState').textContent = 'READY';
+        document.getElementById('hvsState').className = '';
+        ['tel1','tel2','tel3'].forEach(function (id) {
+          document.getElementById(id).className = 'tel-card good';
+        });
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    buildVehicleScene();
+    buildAdasScene();
+    requestAnimationFrame(animate);
+    // 通知 ArkTS 层 Web 已就绪
+    if (window.HvsBridge && window.HvsBridge.onReady) window.HvsBridge.onReady();
+  })();
+  </script>
+</body>
+</html>

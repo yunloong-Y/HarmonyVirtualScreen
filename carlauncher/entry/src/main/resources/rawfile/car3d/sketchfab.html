@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HVS 3D · Sketchfab 官方 Viewer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0B0E14; }
+  body { font-family: -apple-system, "HarmonyOS Sans", "PingFang SC", sans-serif; color: #E8EDF5; }
+
+  #api-frame { display: block; width: 100%; height: 100%; border: 0; }
+
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 18px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(11,14,20,.88) 0%, rgba(11,14,20,0) 100%);
+  }
+  .hud-left { display: flex; align-items: center; gap: 10px; }
+  .mode-tag {
+    font-size: 12px; font-weight: 700; letter-spacing: 1px;
+    padding: 5px 10px; border-radius: 8px;
+    background: rgba(59,130,246,.18); color: #6EA8FF;
+    border: 1px solid rgba(59,130,246,.45);
+  }
+  .hud-title { font-size: 13px; color: #8A96A8; }
+  .hud-right { display: flex; gap: 16px; font-size: 11px; color: #8A96A8; }
+  .hud-right b { color: #E8EDF5; font-size: 13px; font-weight: 600; }
+
+  #tip {
+    position: absolute; right: 18px; bottom: 16px; z-index: 5;
+    font-size: 11px; color: #8A96A8; text-align: right; pointer-events: none;
+    line-height: 1.7; text-shadow: 0 1px 4px #000;
+  }
+  #tip span { color: #6EA8FF; }
+
+  #loading {
+    position: absolute; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px; background: #0B0E14;
+    transition: opacity .4s;
+  }
+  #loading.hide { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 3px solid #2A3341; border-top-color: #3B82F6;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading .txt { font-size: 12px; color: #8A96A8; }
+  #loading .sub { font-size: 10px; color: #64748B; margin-top: -6px; }
+
+  #err {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    z-index: 11; display: none; text-align: center; padding: 24px;
+    background: rgba(21,27,38,.95); border: 1px solid #EF4444;
+    border-radius: 14px; max-width: 80%;
+  }
+  #err.show { display: block; }
+  #err .t { color: #FF6B6B; font-size: 14px; font-weight: 700; }
+  #err .m { color: #8A96A8; font-size: 11px; margin-top: 8px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <iframe id="api-frame" allow="autoplay; fullscreen; vr" mozallowfullscreen="true" webkitallowfullscreen="true"></iframe>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div class="mode-tag" id="modeTag">VEHICLE</div>
+      <div class="hud-title" id="hudTitle">车辆控制 · Sketchfab 官方 Viewer</div>
+    </div>
+    <div class="hud-right">
+      <div>模型 <b id="modelName">--</b></div>
+      <div>引擎 <b id="engineName">SFSK</b></div>
+      <div>状态 <b id="hvsState">LOADING</b></div>
+    </div>
+  </div>
+
+  <div id="tip">
+    <span>单指拖动</span> 旋转视角 · <span>双指</span> 缩放<br>
+    官方 Viewer 原生 PBR · 由 ArkTS 控制栏下发指令
+  </div>
+
+  <div id="loading">
+    <div class="spinner"></div>
+    <div class="txt">正在加载 Sketchfab 官方 Viewer…</div>
+    <div class="sub">AITO M9 (2026) · 91 材质 / 原生动画</div>
+  </div>
+
+  <div id="err">
+    <div class="t">官方 Viewer 加载失败</div>
+    <div class="m" id="errMsg">请检查网络连接，或切回本地 Three.js 引擎。</div>
+  </div>
+
+  <script src="sketchfab-viewer-api.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    var UID = 'c53a55e1b6da43c2b8506753ad3803d8';
+    var api = null;
+    var ready = false;
+    var animations = [];
+    var materials = [];
+    var baseCamera = null;
+    var currentColor = '#3B82F6';
+    var currentDoorOpen = false;
+
+    // ArkTS 可能在 viewer ready 之前就下发指令，先缓存
+    var pending = {
+      mode: 'vehicle', color: '#3B82F6', light: true, door: false,
+      camera: 'front45', following: 42, laneOffset: 0, warning: 0, speed: 72,
+      adasScene: false
+    };
+
+    function dbg(msg) { console.log('[HVS-SF] ' + msg); }
+    function setState(text) { document.getElementById('hvsState').textContent = text; }
+
+    function reveal() {
+      document.getElementById('loading').classList.add('hide');
+      setState('READY');
+    }
+
+    function fail(msg) {
+      document.getElementById('loading').classList.add('hide');
+      document.getElementById('errMsg').textContent = msg;
+      document.getElementById('err').classList.add('show');
+      setState('OFFLINE');
+      dbg('FAIL ' + msg);
+    }
+
+    // ── 颜色：车漆材质识别 ────────────────────────────────────────
+    // Sketchfab 原模材质名保留自 DCC 工具（mshei / body / paint / car 等），
+    // 与本地 glb 的 mshei / m1 命名一致。用 channels.AlbedoPBR.color 改色。
+    function hexToRgb(hex) {
+      var h = String(hex).replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var n = parseInt(h, 16);
+      if (isNaN(n)) return [0.23, 0.51, 0.96];
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    }
+
+    // AITO M9 原模材质为拼音命名（91 个），经实机 dump 确认：
+    //   slzong / zong / cheqi = 车漆；muwen/luntai/boli/pige/lungu/deng/logo/shuijing = 内饰玻璃轮胎，须排除
+    function isPaintMaterial(name) {
+      var n = String(name || '').toLowerCase();
+      // 黑名单：内饰 / 玻璃 / 轮胎 / 轮毂 / 灯 / 车标 / 牌照 / 踏板 / 水晶 / 影音 / 座椅
+      var exclusion = ['muwen', 'luntai', 'lungu', 'boli', 'pige', 'deng', 'zmdeng',
+        'logo', 'chepai', 'shuijing', 'shuijin', 'sxt', 'yx', 'nfc', 'zwd', 'ns_',
+        'shache', 'keli', 'anjian', 'zj_', 'di_fm', 'fwd', 'tx_dong', 'mb_dong', 'd_bu',
+        'xy', 'gw_scd', 'hbx'];
+      for (var i = 0; i < exclusion.length; i++) {
+        if (n.indexOf(exclusion[i]) >= 0) return false;
+      }
+      // 白名单：车漆（slzong=金属漆 / zong=棕 / cheqi=车漆 / m1 / mshei / body / paint）
+      return n.indexOf('slzong') >= 0 || n.indexOf('cheqi') >= 0 ||
+             n.indexOf('zong') >= 0 || n.indexOf('mshei') >= 0 ||
+             n === 'm1' || n.indexOf('body') >= 0 || n.indexOf('paint') >= 0;
+    }
+
+    function setColor(hex) {
+      currentColor = hex;
+      if (!api || !ready) return;
+      var rgb = hexToRgb(hex);
+      api.getMaterialList(function (err, mats) {
+        if (err || !mats) { dbg('getMaterialList err=' + err); return; }
+        materials = mats;
+        var changed = 0;
+        mats.forEach(function (m) {
+          if (!isPaintMaterial(m.name)) return;
+          var chans = m.channels;
+          if (!chans) return;
+          // 该模型车漆默认挂了 AlbedoPBR 贴图 + Matcap 材质捕获（enable=true）。
+          // Matcap 会盖掉一切纯色，必须关掉；并移除贴图引用后写入 color。
+          if (chans.Matcap) chans.Matcap.enable = false;
+          ['AlbedoPBR', 'DiffuseColor', 'DiffusePBR'].forEach(function (key) {
+            var ch = chans[key];
+            if (!ch) return;
+            ch.color = rgb;
+            delete ch.texture;
+            ch.enable = true;
+          });
+          api.setMaterial(m, function (e) { if (e) dbg('setMaterial err=' + e); });
+          changed++;
+        });
+        dbg('setColor ' + hex + ' changed=' + changed + ' / ' + mats.length);
+        if (changed === 0) {
+          // 兜底：打印前 12 个材质名，便于下次精确匹配
+          dbg('materials sample: ' + mats.slice(0, 12).map(function (m) { return m.name; }).join('|'));
+        }
+      });
+    }
+
+    // ── 车门：原模带 1 个动画，用 seekTo 驱动开/关 ─────────────────
+    function setDoor(open) {
+      currentDoorOpen = open;
+      if (!api || !ready) return;
+      if (!animations.length) {
+        api.getAnimations(function (err, anims) {
+          if (err || !anims || !anims.length) {
+            dbg('no animation available for door');
+            return;
+          }
+          animations = anims;
+          driveDoorAnimation(open);
+        });
+      } else {
+        driveDoorAnimation(open);
+      }
+    }
+
+    function driveDoorAnimation(open) {
+      var a = animations[0];
+      // animations 元素格式：[uid, name, duration]
+      // 该动画名 Doors_Tailgate_Open_Hold4_Close_Hold4：11.13s
+      //   0 ~ 1.8s   开门
+      //   1.8 ~ 5.5s 保持开（Hold4）
+      //   5.5 ~ 7.3s 关门
+      //   7.3 ~ 11.1s 保持关
+      var uid = a[0];
+      var duration = Number(a[2]) || 11.133;
+      api.setCurrentAnimationByUID(uid, function (err) {
+        if (err) { dbg('setCurrentAnimationByUID err=' + err); return; }
+        // 开门：从 0 播放到"保持开"段；关门：跳到关门段起点再播放
+        api.seekTo(open ? 0 : duration * 0.5, function () {
+          api.play(function () {});
+          dbg('door ' + (open ? 'OPEN' : 'CLOSE') + ' anim=' + (a[1] || uid) + ' dur=' + duration);
+          // 开门播放到 Hold 段自动暂停；关门播放到尾部暂停
+          setTimeout(function () {
+            api.pause(function () {});
+          }, 2000);
+        });
+      });
+    }
+
+    // ── 相机预设 ──────────────────────────────────────────────────
+    function setCamera(preset) {
+      if (!api || !ready) return;
+      if (!baseCamera) {
+        api.getCameraLookAt(function (err, cam) {
+          if (!err && cam) { baseCamera = cam; applyCamera(preset); }
+        });
+      } else {
+        applyCamera(preset);
+      }
+    }
+
+    function applyCamera(preset) {
+      // 以 viewer 初始相机为基准，按整车尺度做相对位移，避免写死米数
+      var eye = baseCamera.eye || baseCamera.position || [8, 4, 10];
+      var target = baseCamera.target || [0, 1, 0];
+      var ex = eye[0], ey = eye[1], ez = eye[2];
+      var d = Math.max(Math.abs(ex), Math.abs(ez), 1);
+      var presets = {
+        front45: [ex, ey, ez],
+        side:    [d * 1.35, ey * 0.8, 0],
+        front:   [0, ey * 0.9, d * 1.35],
+        rear:    [0, ey * 0.9, -d * 1.35],
+        top:     [0.01, d * 1.6, 0.01]
+      };
+      var p = presets[preset] || presets.front45;
+      api.setCameraLookAt(p, target, 1.2, function (err) {
+        if (err) dbg('setCameraLookAt err=' + err);
+      });
+      dbg('camera ' + preset);
+    }
+
+    function setMode(mode) {
+      document.getElementById('modeTag').textContent = mode === 'adas' ? 'ADAS' : 'VEHICLE';
+      document.getElementById('modeTag').className = mode === 'adas' ? 'mode-tag adas' : 'mode-tag';
+      document.getElementById('hudTitle').textContent =
+        mode === 'adas' ? 'ADAS 辅助驾驶 · 官方模型' : '车辆控制 · Sketchfab 官方 Viewer';
+    }
+
+    function applyAll() {
+      if (!api || !ready) return;
+      setMode(pending.mode);
+      setColor(pending.color);
+      setLight(pending.light);
+      setDoor(pending.door);
+      setCamera(pending.camera);
+      dbg('applyAll done');
+    }
+
+    function setLight(on) {
+      // Sketchfab 环境光由 viewer 控制，用曝光间接体现车灯开关感知
+      if (!api || !ready) return;
+      if (typeof api.setExposure === 'function') {
+        api.setExposure(on ? 1.15 : 0.85, function () {});
+      }
+    }
+
+    // ── 初始化官方 Viewer ──────────────────────────────────────────
+    function initViewer() {
+      if (typeof Sketchfab === 'undefined') {
+        fail('Viewer API 库未加载（sketchfab-viewer-api.js）');
+        return;
+      }
+      var client = new Sketchfab('1.12.1', document.getElementById('api-frame'));
+      client.init(UID, {
+        success: function (viewerApi) {
+          api = viewerApi;
+          dbg('viewer api obtained');
+          api.start(function (err) {
+            if (err) { fail('viewer.start 失败: ' + err); return; }
+            dbg('started');
+          });
+          api.addEventListener('viewerready', function () {
+            ready = true;
+            document.getElementById('modelName').textContent = '问界 M9';
+            document.getElementById('engineName').textContent = 'SFSK';
+            reveal();
+            applyAll();
+            // 回读动画列表，供车门控制使用
+            api.getAnimations(function (err, anims) {
+              if (!err && anims) {
+                animations = anims;
+                dbg('animations=' + JSON.stringify(anims));
+              }
+            });
+          });
+        },
+        error: function () {
+          fail('无法连接 sketchfab.com，请检查网络');
+        },
+        autostart: 1,
+        camera: 0,
+        dnt: 1,
+        ui_hint: 0,
+        ui_infos: 0,
+        ui_controls: 0,
+        ui_watermark: 0,
+        ui_animations: 0,
+        ui_inspector: 0,
+        max_texture_size: 2048
+      });
+
+      // 45 秒仍未 ready 判定为网络不可达（53 万面模型 + 105 张贴图加载较慢）
+      setTimeout(function () {
+        if (!ready) {
+          fail('加载超时（45s），请确认设备可访问 sketchfab.com');
+        }
+      }, 45000);
+    }
+
+    // ── 暴露给 ArkTS 的 HVS 接口（与本地 Three.js 版保持一致）────────
+    window.HVS = {
+      setMode: function (m) { pending.mode = m; setMode(m); },
+      setColor: function (hex) { pending.color = hex; setColor(hex); },
+      setLight: function (on) { pending.light = on; setLight(on); },
+      setDoor: function (open) { pending.door = open; setDoor(open); },
+      setCamera: function (p) { pending.camera = p; setCamera(p); },
+      setFollowing: function (v) { pending.following = v; },
+      setLaneOffset: function (v) { pending.laneOffset = v; },
+      setWarning: function (v) { pending.warning = v; },
+      setSpeed: function (v) { pending.speed = v; },
+      glbBegin: function () {},
+      glbChunk: function () {},
+      glbEnd: function () {},
+      // 供 ArkTS 查询当前引擎类型
+      engine: function () { return 'sketchfab'; }
+    };
+
+    initViewer();
+  })();
+  </script>
+</body>
+</html>

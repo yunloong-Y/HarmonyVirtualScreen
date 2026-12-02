@@ -1,0 +1,11 @@
+{
+  "color": [
+    { "name": "start_window_background", "value": "#0B0E14" },
+    { "name": "car_bg", "value": "#0B0E14" },
+    { "name": "car_surface", "value": "#151B26" },
+    { "name": "car_surface_2", "value": "#1D2532" },
+    { "name": "car_accent", "value": "#3B82F6" },
+    { "name": "car_text", "value": "#E8EDF5" },
+    { "name": "car_text_dim", "value": "#8A96A8" }
+  ]
+}

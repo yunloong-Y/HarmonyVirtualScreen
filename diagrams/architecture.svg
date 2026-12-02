@@ -1,0 +1,81 @@
+<svg viewBox="0 0 680 560" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>HarmonyVirtualScreen 虚拟屏投屏架构</title>
+<desc>主设备创建虚拟屏、采集编码、推流到车机端显示，车机输入回传到主设备注入的完整链路，并标注官方 API 可用性</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+<style>
+.t{font-family:var(--font-sans);font-size:14px;fill:var(--color-text-primary)}
+.ts{font-family:var(--font-sans);font-size:12px;fill:var(--color-text-secondary)}
+.th{font-family:var(--font-sans);font-size:13px;font-weight:500;fill:var(--color-text-primary)}
+.tt{font-family:var(--font-sans);font-size:15px;font-weight:500;fill:var(--color-text-primary)}
+.arr{fill:none;stroke:var(--color-text-secondary);stroke-width:1.5;marker-end:url(#arrow)}
+</style>
+</defs>
+
+<text class="tt" x="40" y="34">HarmonyVirtualScreen · 虚拟屏投屏完整链路</text>
+<text class="ts" x="40" y="54">绿色 = 官方公开 API　橙色 = 需 root / ACL　灰色 = 应用级可插拔</text>
+
+<rect x="40" y="72" width="600" height="196" rx="16" fill="#E6F1FB" stroke="#378ADD" stroke-width="0.5"/>
+<text class="th" x="58" y="96" fill="#185FA5">主设备（手机 / 虚拟屏创建端）</text>
+
+<g class="c-teal">
+<rect x="58" y="110" width="168" height="56" rx="8" fill="#E1F5EE" stroke="#1D9E75" stroke-width="0.5"/>
+<text class="th" x="142" y="132" text-anchor="middle" dominant-baseline="central">1 创建虚拟屏</text>
+<text class="ts" x="142" y="150" text-anchor="middle" dominant-baseline="central">createVirtualScreen</text>
+</g>
+<g class="c-teal">
+<rect x="256" y="110" width="168" height="56" rx="8" fill="#E1F5EE" stroke="#1D9E75" stroke-width="0.5"/>
+<text class="th" x="340" y="132" text-anchor="middle" dominant-baseline="central">2 投放窗口</text>
+<text class="ts" x="340" y="150" text-anchor="middle" dominant-baseline="central">setVirtualScreenSurface</text>
+</g>
+<g class="c-teal">
+<rect x="454" y="110" width="168" height="56" rx="8" fill="#E1F5EE" stroke="#1D9E75" stroke-width="0.5"/>
+<text class="th" x="538" y="132" text-anchor="middle" dominant-baseline="central">3 采集 + 硬编码</text>
+<text class="ts" x="538" y="150" text-anchor="middle" dominant-baseline="central">AVScreenCapture H264</text>
+</g>
+
+<path class="arr" d="M226 138 L254 138"/>
+<path class="arr" d="M424 138 L452 138"/>
+
+<g class="c-gray">
+<rect x="58" y="186" width="168" height="60" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text class="th" x="142" y="208" text-anchor="middle" dominant-baseline="central">5 输入注入</text>
+<text class="ts" x="142" y="227" text-anchor="middle" dominant-baseline="central">uinput / UHID</text>
+</g>
+<g class="c-gray">
+<rect x="256" y="186" width="366" height="60" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text class="th" x="439" y="208" text-anchor="middle" dominant-baseline="central">4 传输　UDP / TCP / HDC　·　会话 token · 时间戳 · 关键帧</text>
+<text class="ts" x="439" y="227" text-anchor="middle" dominant-baseline="central">StreamSender → 车机端 StreamReceiver</text>
+</g>
+<path class="arr" d="M538 166 L538 184"/>
+
+<rect x="40" y="296" width="600" height="112" rx="16" fill="#EAF3DE" stroke="#639922" stroke-width="0.5"/>
+<text class="th" x="58" y="320" fill="#3B6D11">显示端（车机屏 / 大屏 · CarLauncher 形态）</text>
+<g class="c-teal">
+<rect x="58" y="332" width="270" height="60" rx="8" fill="#E1F5EE" stroke="#1D9E75" stroke-width="0.5"/>
+<text class="th" x="193" y="354" text-anchor="middle" dominant-baseline="central">解码 + 渲染</text>
+<text class="ts" x="193" y="373" text-anchor="middle" dominant-baseline="central">FFmpeg / AVPlayer · 横屏 UI</text>
+</g>
+<g class="c-amber">
+<rect x="352" y="332" width="270" height="60" rx="8" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.5"/>
+<text class="th" x="487" y="354" text-anchor="middle" dominant-baseline="central">触控 / 按键 / 旋钮采集</text>
+<text class="ts" x="487" y="373" text-anchor="middle" dominant-baseline="central">坐标映射 → 回传协议</text>
+</g>
+<path class="arr" d="M439 246 L439 296"/>
+<path class="arr" d="M352 362 L332 362 L332 276 L142 276 L142 248"/>
+
+<rect x="40" y="428" width="600" height="112" rx="16" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+<text class="th" x="58" y="452">双轨策略</text>
+<g class="c-blue">
+<rect x="58" y="464" width="284" height="60" rx="8" fill="#E6F1FB" stroke="#378ADD" stroke-width="0.5"/>
+<text class="th" x="200" y="486" text-anchor="middle" dominant-baseline="central">Track A · 应用级远程 UI</text>
+<text class="ts" x="200" y="505" text-anchor="middle" dominant-baseline="central">无 root · 只投自有界面 · MVP 先行</text>
+</g>
+<g class="c-coral">
+<rect x="362" y="464" width="260" height="60" rx="8" fill="#FAECE7" stroke="#D85A30" stroke-width="0.5"/>
+<text class="th" x="492" y="486" text-anchor="middle" dominant-baseline="central">Track B · 系统级虚拟屏</text>
+<text class="ts" x="492" y="505" text-anchor="middle" dominant-baseline="central">需 ACL + root · 完整闭环</text>
+</g>
+</svg>

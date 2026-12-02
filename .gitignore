@@ -1,0 +1,32 @@
+# === 本机 / IDE ===
+.DS_Store
+.idea/
+.hvigor/
+.clangd
+.clang-format
+local.properties
+shelf/
+workspace.xml
+
+# === 依赖与构建产物 ===
+node_modules/
+oh_modules/
+build/
+entry/build/
+carlauncher/entry/build/
+carlauncher/entry/.cxx/
+.cxx/
+*.hap
+*.hsp
+*.har
+
+# === 签名材料（本机凭证，禁止提交）===
+*.cer
+*.p7b
+*.p12
+*.keystore
+*.jks
+*.mobileprovision
+
+# === 项目数据 ===
+.workbuddy/

@@ -1,0 +1,67 @@
+/*
+ * ============================================================================
+ * Track B · 真实系统级虚拟屏适配器（模板，默认不参与编译）
+ * ============================================================================
+ * 启用步骤：
+ *  1. 把本文件改名为 RealSystemVScreenAdapter.ets
+ *  2. module.json5 的 requestPermissions 加入 ohos.permission.ACCESS_VIRTUAL_SCREEN
+ *     （需要 ACL 白名单授权，普通应用默认拿不到）
+ *  3. build-profile.json5 compatibleSdkVersion 提升到 ≥ 5.0.5(16)
+ *  4. 在 EntryAbility.ets 中：
+ *       VirtualScreenManager.getInstance()
+ *         .setSystemAdapter(new RealSystemVScreenAdapter());
+ *
+ * 参考：OpenHarmony @ohos.display / AVScreenCapture 官方文档、
+ *      YouChenJun/scrcpy-harmony doc/harmony.md
+ * ============================================================================
+ */
+
+import { display } from '@kit.ArkUI';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { ISystemVScreenAdapter, SystemVScreenHandle } from './ISystemVScreenAdapter';
+
+export class RealSystemVScreenAdapter implements ISystemVScreenAdapter {
+  isAvailable(): boolean {
+    return canIUse('SystemCapability.Window.SessionManager') &&
+      typeof display.createVirtualScreen === 'function';
+  }
+
+  async create(name: string, width: number, height: number, density: number, surfaceId: string): Promise<SystemVScreenHandle> {
+    const config: display.VirtualScreenConfig = {
+      name: name,
+      width: width,
+      height: height,
+      density: density,
+      surfaceId: surfaceId,
+      supportsFocus: true
+    };
+    const screenId: number = await display.createVirtualScreen(config);
+
+    // 可观测验证：创建成功 ≠ 应用可见，查显示列表确认
+    let appeared: boolean = false;
+    const list: display.Display[] = display.getAllDisplaysSync();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === screenId) {
+        appeared = true;
+      }
+    }
+    if (!appeared) {
+      throw new Error('虚拟屏未在显示列表中观测到');
+    }
+
+    await display.setVirtualScreenSurface(screenId, surfaceId);
+    // 可选：makeUnique(screenId) 设为异源 ALONE 模式，减少主屏联动
+    return { screenId: screenId, appeared: true };
+  }
+
+  destroy(screenId: number): void {
+    if (screenId < 0) {
+      return;
+    }
+    try {
+      display.destroyVirtualScreen(screenId);
+    } catch (err) {
+      // 忽略清理异常
+    }
+  }
+}
